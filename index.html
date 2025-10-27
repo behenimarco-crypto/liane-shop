@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Liane Shop - Boutique Femme</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-rose-50 via-white to-amber-50">
+
+<script>
+// Configuration Supabase - REMPLACE PAR TES CLÉS
+const SUPABASE_URL = 'https://cpwuxmdhpkptsmsfutzn.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwd3V4bWRocGtwdHNtc2Z1dHpuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Mjk5NzE3NTIsImV4cCI6MjA0NTU0Nzc1Mn0.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwd3V4bWRocGtwdHNtc2Z1dHpuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Mjk5NzE3NTIsImV4cCI6MjA0NTU0Nzc1Mn0';
+
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let cart = [];
+let isAdmin = false;
+let selectedSizes = [];
+
+async function init() {
+    loadCart();
+    await loadProducts();
+    updateCartBadge();
+}
+
+function loadCart() {
+    const saved = localStorage.getItem('liane-cart');
+    if (saved) cart = JSON.parse(saved);
+}
+
+function saveCart() {
+    localStorage.setItem('liane-cart', JSON.stringify(cart));
+    updateCartBadge();
+}
+
+function updateCartBadge() {
+    const badge = document.getElementById('cart-badge');
+    if (cart.length > 0) {
+        badge.textContent = cart.length;
+        badge.classList.remove('hidden');
+    } else {
+        badge.classList.add('hidden');
+    }
+}
+
+async function loadProducts(category = 'Tous') {
+    const { data, error } = await supabase.from('products').select('*');
+    if (error) {
+        console.error('Erreur:', error);
+        document.getElementById('products-area').innerHTML = '<p class="text-center py-8 text-gray-500">Erreur de chargement des produits</p>';
+        return;
+    }
+    
+    let filtered = data || [];
+    if (category !== 'Tous') {
+        filtered = filtered.filter(p => p.category === category);
+    }
+    
+    const grid = document.getElementById('products-grid');
+    if (filtered.length === 0) {
+        grid.innerHTML = '<p class="col-span-full text-center py-16 text-gray-500">Aucun produit disponible</p>';
+        return;
+    }
+    
+    grid.innerHTML = filtered.map(p => `
+        <div class="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-2xl transition cursor-pointer" onclick="showProductDetail(${p.id})">
+            <img src="${p.image || 'https://via.placeholder.com/300'}" alt="${p.name}" class="w-full h-48 object-cover">
+            <div class="p-4">
+                <h3 class="font-bold text-lg truncate">${p.name}</h3>
+                <p class="text-gray-600 text-sm mb-2">${p.category}</p>
+                <div class="flex justify-between items-center">
+                    <p class="text-xl font-bold text-rose-600">${p.price} FCFA</p>
+                    <p class="text-sm text-gray-500">Stock: ${p.stock}</p>
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function filterCategory(cat) {
+    loadProducts(cat);
+    document.querySelectorAll('.cat-btn').forEach(btn => {
+        btn.className = 'cat-btn px-6 py-3 rounded-full font-semibold bg-white border-2 border-gray-200';
+    });
+    event.target.className = 'cat-btn px-6 py-3 rounded-full font-semibold bg-gradient-to-r from-rose-600 to-amber-600 text-white';
+}
+
+async function showProductDetail(id) {
+    const { data } = await supabase.from('products').select('*').eq('id', id).single();
+    if (!data) return;
+    
+    document.getElementById('detail-image').src = data.image || 'https://via.placeholder.com/400';
+    document.getElementById('detail-name').textContent = data.name;
+    document.getElementById('detail-category').textContent = data.category;
+    document.getElementById('detail-price').textContent = data.price + ' FCFA';
+    document.getElementById('detail-description').textContent = data.description || 'Pas de description';
+    document.getElementById('detail-stock').textContent = data.stock > 0 ? `${data.stock} disponible(s)` : 'Rupture de stock';
+    
+    const sizesDiv = document.getElementById('detail-sizes');
+    const sizes = (data.sizes || '').split(',').filter(s => s.trim());
+    sizesDiv.innerHTML = sizes.map(s => `
+        <button onclick="selectDetailSize('${s}')" data-size="${s}" class="detail-size px-4 py-2 border-2 border-gray-200 rounded-lg hover:border-rose-400">${s}</button>
+    `).join('');
+    
+    document.getElementById('add-cart-btn').onclick = () => {
+        const selected = document.querySelector('.detail-size.ring-2');
+        if (!selected) {
+            alert('Sélectionnez une taille');
+            return;
+        }
+        cart.push({...data, selectedSize: selected.getAttribute('data-size'), cartId: Date.now()});
+        saveCart();
+        document.getElementById('product-detail').classList.add('hidden');
+        alert('Ajouté au panier !');
+    };
+    
+    document.getElementById('product-detail').classList.remove('hidden');
+}
+
+function selectDetailSize(size) {
+    document.querySelectorAll('.detail-size').forEach(b => b.classList.remove('ring-2', 'ring-rose-600'));
+    event.target.classList.add('ring-2', 'ring-rose-600');
+}
+
+function showCart() {
+    const items = document.getElementById('cart-items');
+    if (cart.length === 0) {
+        items.innerHTML = '<p class="text-center py-8 text-gray-500">Panier vide</p>';
+        document.getElementById('cart-footer').classList.add('hidden');
+    } else {
+        items.innerHTML = cart.map((item, idx) => `
+            <div class="flex gap-4 p-4 bg-rose-50 rounded-lg mb-3">
+                <img src="${item.image || 'https://via.placeholder.com/80'}" class="w-20 h-20 object-cover rounded-lg">
+                <div class="flex-1">
+                    <h3 class="font-semibold">${item.name}</h3>
+                    <p class="text-sm text-gray-600">Taille: ${item.selectedSize}</p>
+                    <p class="text-rose-600 font-bold">${item.price} FCFA</p>
+                </div>
+                <button onclick="removeFromCart(${idx})" class="text-red-500 text-xl">×</button>
+            </div>
+        `).join('');
+        
+        const total = cart.reduce((sum, item) => sum + item.price, 0);
+        document.getElementById('cart-total').textContent = total + ' FCFA';
+        document.getElementById('checkout-total').textContent = total + ' FCFA';
+        document.getElementById('cart-footer').classList.remove('hidden');
+    }
+    document.getElementById('cart-sidebar').classList.remove('hidden');
+}
+
+function removeFromCart(idx) {
+    cart.splice(idx, 1);
+    saveCart();
+    showCart();
+}
+
+function showCheckout() {
+    document.getElementById('cart-sidebar').classList.add('hidden');
+    document.getElementById('checkout-modal').classList.remove('hidden');
+}
+
+async function confirmCheckout() {
+    const name = document.getElementById('cust-name').value;
+    const phone = document.getElementById('cust-phone').value;
+    const address = document.getElementById('cust-address').value;
+    
+    if (!name || !phone || !address) {
+        alert('Remplissez tous les champs');
+        return;
+    }
+    
+    const total = cart.reduce((sum, item) => sum + item.price, 0);
+    
+    const { error } = await supabase.from('orders').insert({
+        customer_name: name,
+        customer_phone: phone,
+        customer_address: address,
+        items: JSON.stringify(cart),
+        total: total
+    });
+    
+    if (error) {
+        alert('Erreur lors de la commande');
+        console.error(error);
+        return;
+    }
+    
+    cart = [];
+    saveCart();
+    document.getElementById('checkout-modal').classList.add('hidden');
+    document.getElementById('cust-name').value = '';
+    document.getElementById('cust-phone').value = '';
+    document.getElementById('cust-address').value = '';
+    alert('Commande envoyée avec succès !');
+}
+
+function showAdminLogin() {
+    document.getElementById('admin-login').classList.remove('hidden');
+}
+
+function loginAdmin() {
+    const pwd = document.getElementById('admin-pwd').value;
+    if (pwd === 'Merci0202@@') {
+        isAdmin = true;
+        document.getElementById('admin-login').classList.add('hidden');
+        document.getElementById('main-view').classList.add('hidden');
+        document.getElementById('admin-view').classList.remove('hidden');
+        loadAdminProducts();
+    } else {
+        alert('Mot de passe incorrect');
+    }
+}
+
+function logoutAdmin() {
+    isAdmin = false;
+    document.getElementById('admin-view').classList.add('hidden');
+    document.getElementById('main-view').classList.remove('hidden');
+}
+
+async function loadAdminProducts() {
+    const { data } = await supabase.from('products').select('*');
+    const grid = document.getElementById('admin-products');
+    grid.innerHTML = (data || []).map(p => `
+        <div class="border-2 p-4 rounded-xl">
+            <img src="${p.image || 'https://via.placeholder.com/200'}" class="w-full h-40 object-cover rounded-lg mb-3">
+            <h3 class="font-bold truncate">${p.name}</h3>
+            <p class="text-sm text-gray-600">${p.category}</p>
+            <p class="text-rose-600 font-bold mb-2">${p.price} FCFA</p>
+            <button onclick="deleteProduct(${p.id})" class="w-full py-2 bg-red-500 text-white rounded-lg">Supprimer</button>
+        </div>
+    `).join('');
+}
+
+async function addProduct() {
+    const name = document.getElementById('prod-name').value;
+    const category = document.getElementById('prod-cat').value;
+    const price = parseInt(document.getElementById('prod-price').value);
+    const stock = parseInt(document.getElementById('prod-stock').value);
+    const description = document.getElementById('prod-desc').value;
+    const image = document.getElementById('prod-img').value;
+    
+    if (!name || !price) {
+        alert('Nom et prix requis');
+        return;
+    }
+    
+    const { error } = await supabase.from('products').insert({
+        name, category, price, stock, description, image,
+        sizes: selectedSizes.join(',')
+    });
+    
+    if (error) {
+        alert('Erreur');
+        console.error(error);
+        return;
+    }
+    
+    document.getElementById('prod-name').value = '';
+    document.getElementById('prod-price').value = '';
+    document.getElementById('prod-stock').value = '';
+    document.getElementById('prod-desc').value = '';
+    document.getElementById('prod-img').value = '';
+    selectedSizes = [];
+    document.querySelectorAll('.size-btn').forEach(b => b.classList.remove('bg-rose-600', 'text-white'));
+    
+    alert('Produit ajouté !');
+    loadAdminProducts();
+}
+
+async function deleteProduct(id) {
+    if (!confirm('Supprimer ?')) return;
+    await supabase.from('products').delete().eq('id', id);
+    loadAdminProducts();
+}
+
+function toggleSize(size) {
+    const btn = event.target;
+    if (selectedSizes.includes(size)) {
+        selectedSizes = selectedSizes.filter(s => s !== size);
+        btn.classList.remove('bg-rose-600', 'text-white');
+    } else {
+        selectedSizes.push(size);
+        btn.classList.add('bg-rose-600', 'text-white');
+    }
+}
+
+window.onload = init;
+</script>
+
+<!-- Main View -->
+<div id="main-view">
+    <header class="bg-white shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 py-4">
+            <div class="flex items-center justify-between">
+                <h1 class="text-3xl font-bold bg-gradient-to-r from-rose-600 to-amber-600 bg-clip-text text-transparent" style="-webkit-background-clip: text; -webkit-text-fill-color: transparent;">Liane Shop</h1>
+                <div class="flex items-center gap-4">
+                    <button onclick="showCart()" class="relative p-2 hover:bg-rose-50 rounded-full">
+                        🛒
+                        <span id="cart-badge" class="hidden absolute -top-1 -right-1 bg-rose-600 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center"></span>
+                    </button>
+                    <button onclick="showAdminLogin()" class="px-4 py-2 bg-gradient-to-r from-rose-600 to-amber-600 text-white rounded-full">Admin</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="max-w-7xl mx-auto px-4 py-8">
+        <div class="flex gap-3 mb-8 overflow-x-auto pb-2">
+            <button onclick="filterCategory('Tous')" class="cat-btn px-6 py-3 rounded-full font-semibold bg-gradient-to-r from-rose-600 to-amber-600 text-white">Tous</button>
+            <button onclick="filterCategory('Robes')" class="cat-btn px-6 py-3 rounded-full font-semibold bg-white border-2 border-gray-200">Robes</button>
+            <button onclick="filterCategory('Pantalons')" class="cat-btn px-6 py-3 rounded-full font-semibold bg-white border-2 border-gray-200">Pantalons</button>
+            <button onclick="filterCategory('Hauts')" class="cat-btn px-6 py-3 rounded-full font-semibold bg-white border-2 border-gray-200">Hauts</button>
+            <button onclick="filterCategory('Jupes')" class="cat-btn px-6 py-3 rounded-full font-semibold bg-white border-2 border-gray-200">Jupes</button>
+            <button onclick="filterCategory('Accessoires')" class="cat-btn px-6 py-3 rounded-full font-semibold bg-white border-2 border-gray-200">Accessoires</button>
+        </div>
+        
+        <div id="products-area">
+            <div id="products-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Admin View -->
+<div id="admin-view" class="hidden max-w-7xl mx-auto px-4 py-8">
+    <button onclick="logoutAdmin()" class="mb-6 px-6 py-3 bg-gray-600 text-white rounded-lg">Déconnexion</button>
+    
+    <div class="bg-white rounded-2xl shadow-lg p-8 mb-6">
+        <h2 class="text-2xl font-bold mb-6">Ajouter un produit</h2>
+        <div class="grid md:grid-cols-2 gap-4">
+            <input type="text" id="prod-name" placeholder="Nom" class="px-4 py-3 border-2 rounded-lg">
+            <select id="prod-cat" class="px-4 py-3 border-2 rounded-lg">
+                <option>Robes</option>
+                <option>Pantalons</option>
+                <option>Hauts</option>
+                <option>Jupes</option>
+                <option>Accessoires</option>
+            </select>
+            <input type="number" id="prod-price" placeholder="Prix (FCFA)" class="px-4 py-3 border-2 rounded-lg">
+            <input type="number" id="prod-stock" placeholder="Stock" class="px-4 py-3 border-2 rounded-lg">
+        </div>
+        <textarea id="prod-desc" placeholder="Description" rows="3" class="w-full px-4 py-3 border-2 rounded-lg mt-4"></textarea>
+        <input type="text" id="prod-img" placeholder="URL de l'image" class="w-full px-4 py-3 border-2 rounded-lg mt-4">
+        
+        <div class="mt-4">
+            <label class="block font-semibold mb-2">Tailles</label>
+            <div class="flex gap-2 flex-wrap">
+                <button onclick="toggleSize('XS')" class="size-btn px-4 py-2 border-2 rounded-lg">XS</button>
+                <button onclick="toggleSize('S')" class="size-btn px-4 py-2 border-2 rounded-lg">S</button>
+                <button onclick="toggleSize('M')" class="size-btn px-4 py-2 border-2 rounded-lg">M</button>
+                <button onclick="toggleSize('L')" class="size-btn px-4 py-2 border-2 rounded-lg">L</button>
+                <button onclick="toggleSize('XL')" class="size-btn px-4 py-2 border-2 rounded-lg">XL</button>
+                <button onclick="toggleSize('XXL')" class="size-btn px-4 py-2 border-2 rounded-lg">XXL</button>
+            </div>
+        </div>
+        
+        <button onclick="addProduct()" class="w-full mt-6 py-3 bg-gradient-to-r from-rose-600 to-amber-600 text-white rounded-lg font-semibold">Ajouter</button>
+    </div>
+    
+    <div class="bg-white rounded-2xl shadow-lg p-8">
+        <h2 class="text-2xl font-bold mb-6">Mes produits</h2>
+        <div id="admin-products" class="grid md:grid-cols-3 gap-6"></div>
+    </div>
+</div>
+
+<!-- Modals -->
+<div id="admin-login" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl p-8 max-w-md w-full">
+        <h2 class="text-2xl font-bold mb-4">Connexion Admin</h2>
+        <input type="password" id="admin-pwd" placeholder="Mot de passe" onkeypress="if(event.key==='Enter') loginAdmin()" class="w-full px-4 py-3 border-2 rounded-lg mb-4">
+        <div class="flex gap-3">
+            <button onclick="loginAdmin()" class="flex-1 py-3 bg-gradient-to-r from-rose-600 to-amber-600 text-white rounded-lg">Connexion</button>
+            <button onclick="document.getElementById('admin-login').classList.add('hidden')" class="flex-1 py-3 bg-gray-200 rounded-lg">Annuler</button>
+        </div>
+    </div>
+</div>
+
+<div id="cart-sidebar" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50" onclick="if(event.target===this) this.classList.add('hidden')">
+    <div class="absolute right-0 top-0 h-full w-full max-w-md bg-white overflow-y-auto" onclick="event.stopPropagation()">
+        <div class="p-6">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-bold">Mon Panier</h2>
+                <button onclick="document.getElementById('cart-sidebar').classList.add('hidden')" class="text-2xl">×</button>
+            </div>
+            <div id="cart-items"></div>
+            <div id="cart-footer" class="hidden border-t pt-4 mt-4">
+                <div class="flex justify-between text-xl font-bold mb-4">
+                    <span>Total:</span>
+                    <span id="cart-total" class="text-rose-600"></span>
+                </div>
+                <button onclick="showCheckout()" class="w-full py-4 bg-gradient-to-r from-rose-600 to-amber-600 text-white rounded-lg font-semibold">Commander</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="checkout-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl p-8 max-w-md w-full">
+        <h2 class="text-2xl font-bold mb-6">Finaliser la commande</h2>
+        <input type="text" id="cust-name" placeholder="Nom complet" class="w-full px-4 py-3 border-2 rounded-lg mb-4">
+        <input type="tel" id="cust-phone" placeholder="Téléphone" class="w-full px-4 py-3 border-2 rounded-lg mb-4">
+        <textarea id="cust-address" placeholder="Adresse de livraison" rows="3" class="w-full px-4 py-3 border-2 rounded-lg mb-6"></textarea>
+        <div class="flex justify-between text-xl font-bold mb-4">
+            <span>Total:</span>
+            <span id="checkout-total" class="text-rose-600"></span>
+        </div>
+        <div class="flex gap-3">
+            <button onclick="confirmCheckout()" class="flex-1 py-3 bg-gradient-to-r from-rose-600 to-amber-600 text-white rounded-lg font-semibold">Confirmer</button>
+            <button onclick="document.getElementById('checkout-modal').classList.add('hidden')" class="flex-1 py-3 bg-gray-200 rounded-lg">Annuler</button>
+        </div>
+    </div>
+</div>
+
+<div id="product-detail" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onclick="if(event.target===this) this.classList.add('hidden')">
+    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto" onclick="event.stopPropagation()">
+        <div class="p-6">
+            <button onclick="document.getElementById('product-detail').classList.add('hidden')" class="float-right text-2xl">×</button>
+            <div class="grid md:grid-cols-2 gap-8 mt-8">
+                <img id="detail-image" class="w-full h-96 object-cover rounded-xl">
+                <div>
+                    <h2 id="detail-name" class="text-3xl font-bold mb-2"></h2>
+                    <p id="detail-category" class="text-gray-600 mb-4"></p>
+                    <p id="detail-price" class="text-3xl font-bold text-rose-600 mb-6"></p>
